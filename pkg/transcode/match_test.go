@@ -25,7 +25,10 @@ func TestMatchMedia(t *testing.T) {
 		{"prefer copy", []*core.Codec{pcm, mono}, true, mono},
 		{"implicit mono is not stereo", []*core.Codec{stereo, mono}, true, mono},
 		{"downmix", []*core.Codec{stereo}, true, stereo},
-		{"unsupported", []*core.Codec{opus}, true, nil},
+		{"Opus fallback", []*core.Codec{opus}, true, opus},
+		{"Opus disabled", []*core.Codec{opus}, false, nil},
+		{"prefer G711 copy", []*core.Codec{opus, mono}, true, mono},
+		{"unsupported", []*core.Codec{{Name: core.CodecMP3}}, true, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := &core.Media{Kind: core.KindAudio, Direction: core.DirectionRecvonly, Codecs: tt.inputs}
@@ -161,6 +164,7 @@ func TestMatchMediaFLAC(t *testing.T) {
 		{"prefer higher sample rate", []*core.Codec{g711, pcm}, []*core.Codec{flac}, true, pcm, flac},
 		{"AAC copy wins", []*core.Codec{pcm, aacInput}, []*core.Codec{flac, aac}, true, aacInput, aac},
 		{"Opus copy wins", []*core.Codec{pcm, opusInput}, []*core.Codec{flac, opus}, true, opusInput, opus},
+		{"concrete Opus copy wins", []*core.Codec{pcm, opusInput}, []*core.Codec{flac, opusInput}, true, opusInput, opusInput},
 		{"AAC requested", []*core.Codec{pcm}, []*core.Codec{aac}, true, pcm, aac},
 		{"conversion disabled", []*core.Codec{pcm}, []*core.Codec{flac}, false, nil, nil},
 		{"unsupported rate", []*core.Codec{badRate}, []*core.Codec{flac}, true, nil, nil},

@@ -183,3 +183,27 @@ func TestAddConsumerForProducer(t *testing.T) {
 		t.Fatal("input not detached")
 	}
 }
+
+func TestOpusSourceOrder(t *testing.T) {
+	// Codec ranking applies per media pair. Producers retain their configured priority.
+	for _, allow := range []bool{true, false} {
+		opus := &core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 2, PayloadType: 111}
+		pcma := &core.Codec{Name: core.CodecPCMA, ClockRate: 8000, PayloadType: 8}
+		s := NewStream(nil)
+		first := &backchannelTestProducer{}
+		first.Medias = []*core.Media{{Kind: core.KindAudio, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{opus}}}
+		second := &backchannelTestProducer{}
+		second.Medias = []*core.Media{{Kind: core.KindAudio, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{pcma}}}
+		s.AddProducer(first)
+		s.AddProducer(second)
+		dest := new(testConsumer)
+		dest.Medias = []*core.Media{{Kind: core.KindAudio, Direction: core.DirectionSendonly, AllowTranscode: allow, Codecs: []*core.Codec{pcma}}}
+		if err := s.AddConsumer(dest); err != nil {
+			t.Fatal(err)
+		}
+		s.RemoveConsumer(dest)
+		if (len(first.Receivers) > 0) != allow || (len(second.Receivers) > 0) == allow {
+			t.Fatalf("unexpected source order, allow=%v", allow)
+		}
+	}
+}

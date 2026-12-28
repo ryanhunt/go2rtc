@@ -7,6 +7,7 @@ import (
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/g722"
 	"github.com/AlexxIT/go2rtc/pkg/pcm"
+	"github.com/pion/opus"
 )
 
 // newDecoder converts encoded audio to interleaved signed 16-bit samples.
@@ -27,6 +28,24 @@ func newDecoder(codec *core.Codec) func([]byte) []int16 {
 				return nil
 			}
 			return samples
+		}
+
+	case core.CodecOpus:
+		channels := int(max(codec.Channels, 1))
+		decoder, err := opus.NewDecoderWithOutput(48000, channels)
+		if err != nil {
+			return nil
+		}
+
+		// Opus packets contain at most 120 ms. DecodeToInt16 returns
+		// samples per channel, while the PCM filters expect interleaved audio.
+		samples := make([]int16, 5760*channels)
+		return func(src []byte) []int16 {
+			n, err := decoder.DecodeToInt16(src, samples)
+			if err != nil {
+				return nil
+			}
+			return samples[:n*channels]
 		}
 
 	case core.CodecG722:
@@ -83,6 +102,8 @@ func canDecode(codec *core.Codec) bool {
 	switch codec.Name {
 	case core.CodecAAC:
 		return aac.LCConfig(codec) != nil
+	case core.CodecOpus:
+		return codec.ClockRate == 48000 && codec.Channels <= 2
 	default:
 		return validCommonFormat(codec)
 	}

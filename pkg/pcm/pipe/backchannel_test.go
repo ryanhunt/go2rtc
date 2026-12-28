@@ -191,7 +191,7 @@ func TestBackchannelUnsupportedTranscode(t *testing.T) {
 	}
 	p.Header = func(*core.Codec) []byte { return []byte("head") }
 	media := p.Medias[0]
-	track := core.NewReceiver(nil, &core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 2})
+	track := core.NewReceiver(nil, &core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 3})
 	if err := p.AddTrack(media, media.Codecs[0], track); err == nil {
 		t.Fatal("unsupported conversion was accepted")
 	}
@@ -219,5 +219,28 @@ func TestBackchannelRejectsGetTrack(t *testing.T) {
 	}
 	if len(p.Receivers) != 0 {
 		t.Fatal("write-only endpoint created a receiver")
+	}
+}
+
+func TestOpusToPCMPipe(t *testing.T) {
+	wr := &bufferPipeWriter{}
+	p, err := NewBackchannel(wr, "s16le/16000/1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	media := p.Medias[0]
+	track := core.NewReceiver(nil, &core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 2, PayloadType: 111})
+	if err = p.AddTrack(media, media.Codecs[0], track); err != nil {
+		t.Fatal(err)
+	}
+	track.Input(&core.Packet{Payload: []byte{0xf8, 0xff, 0xfe}})
+	if err = p.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err = p.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if wr.Len() != 640 {
+		t.Fatalf("20 ms of mono PCM: %d bytes", wr.Len())
 	}
 }

@@ -42,6 +42,13 @@ func matchCodecs(a, b []*core.Codec, reverse bool) (*core.Codec, *core.Codec) {
 				return ac, bc
 			}
 
+			// An Opus RTP clock of 48 kHz does not imply 48 kHz of source
+			// audio. Keep previously compatible microphone choices and
+			// decode Opus only when no other format works.
+			if score > 0 && src.Name != core.CodecOpus {
+				score += scorePreferred
+			}
+
 			// Keep the advertised codec order when the scores are equal.
 			if score > bestScore {
 				bestA, bestB = ac, bc
@@ -82,6 +89,7 @@ func canCopy(dst, src *core.Codec, same bool) bool {
 
 const (
 	scoreIncompatible = 0
+	scorePreferred    = 1 << 29
 	scorePassthrough  = 1 << 30 // wildcard or copy-only match
 )
 
@@ -91,9 +99,8 @@ func matchScore(dst, src *core.Codec, same bool) int {
 	copyCodec := canCopy(dst, src, same)
 
 	if copyCodec {
-		// Preserve passthrough for wildcard requests and codecs
-		// that are not supported by the native transcoder.
-		if src.ClockRate == 0 || dst.ClockRate == 0 || !canDecode(src) {
+		// Preserve Opus passthrough, wildcard requests and copy-only formats.
+		if src.ClockRate == 0 || dst.ClockRate == 0 || src.Name == core.CodecOpus || !canDecode(src) {
 			return scorePassthrough
 		}
 	} else {

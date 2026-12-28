@@ -22,7 +22,7 @@ func TestBackchannelInvalidAudioNumbers(t *testing.T) {
 }
 
 // Native WAV codecs are copied even outside the transcoder limits.
-// The header describes the input format in either direction and after reconnect.
+// The header describes the negotiated output format in either direction and after reconnect.
 func TestBackchannelMatch(t *testing.T) {
 	for _, tt := range []struct {
 		src   *core.Codec
@@ -32,7 +32,8 @@ func TestBackchannelMatch(t *testing.T) {
 		{&core.Codec{Name: core.CodecPCMU, ClockRate: 11025, Channels: 1}, 1},
 		{&core.Codec{Name: core.CodecPCML, ClockRate: 22050, Channels: 2}, 2},
 		{&core.Codec{Name: core.CodecPCML, ClockRate: 192000, Channels: 2}, 2},
-		{&core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 2}, -1},
+		{&core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 2}, 2},
+		{&core.Codec{Name: core.CodecOpus, ClockRate: 48000, Channels: 3}, -1},
 	} {
 		src := tt.src
 		t.Run(src.String(), func(t *testing.T) {
@@ -53,11 +54,15 @@ func TestBackchannelMatch(t *testing.T) {
 				}
 			}
 
+			wantName := src.Name
+			if src.Name == core.CodecOpus {
+				wantName = core.CodecPCML
+			}
 			input := &core.Media{Kind: core.KindAudio, Direction: core.DirectionRecvonly, Codecs: []*core.Codec{src}}
 			var wantDst, wantSrc *core.Codec
 			if tt.index >= 0 {
 				wantDst, wantSrc = dst.Codecs[tt.index], src
-				if wantDst.Name != src.Name {
+				if wantDst.Name != wantName {
 					t.Fatalf("unexpected advertised codec: %v", wantDst)
 				}
 			}
@@ -82,8 +87,8 @@ func TestBackchannelMatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if codec.Name != src.Name || codec.ClockRate != src.ClockRate || codec.Channels != max(src.Channels, 1) {
-				t.Fatalf("WAV header = %v, want %v", codec, src)
+			if codec.Name != wantName || codec.ClockRate != src.ClockRate || codec.Channels != max(src.Channels, 1) {
+				t.Fatalf("WAV header = %v, want %s at %d Hz", codec, wantName, src.ClockRate)
 			}
 		})
 	}
