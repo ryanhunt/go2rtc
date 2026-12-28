@@ -95,3 +95,30 @@ streams:
 homekit:
   aqara1:  # same stream ID from streams list
 ```
+
+### Two-way audio in Apple Home
+
+Set `talkback` to the name of a stream with an audio backchannel to enable
+**Talk** in live view. Omit it to leave the speaker disabled. The target
+can accept Opus directly. For G.711 speakers the HomeKit input can also
+supply 8 kHz mono A-law or μ-law through the existing PCM converter. The
+stream name is checked at startup. Audio negotiation happens when the first
+packets arrive, so an incompatible speaker can still show a Talk button.
+
+```yaml
+streams:
+  porch:
+    - "rtsp://user:password@192.0.2.10/stream#backchannel=0"
+    - "ffmpeg:porch#audio=opus"
+  porch_speaker: "rtsp://user:password@192.0.2.10/stream"
+homekit:
+  porch:
+    talkback: porch_speaker
+```
+
+The FFmpeg source supplies audio from the camera to Home. In the other
+direction, go2rtc forwards the controller's Opus audio on demand. A separate
+speaker stream lets go2rtc close the talk connection after a second
+without microphone packets while keeping live view open. The camera must accept
+simultaneous connections. Only one controller at a time can use each named
+speaker stream.

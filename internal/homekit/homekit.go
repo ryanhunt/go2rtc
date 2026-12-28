@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/AlexxIT/go2rtc/internal/api"
 	"github.com/AlexxIT/go2rtc/internal/app"
@@ -25,6 +26,7 @@ func Init() {
 			DeviceID      string   `yaml:"device_id"`
 			DevicePrivate string   `yaml:"device_private"`
 			CategoryID    string   `yaml:"category_id"`
+			Talkback      string   `yaml:"talkback"`
 			Pairings      []string `yaml:"pairings"`
 		} `yaml:"homekit"`
 	}
@@ -45,6 +47,7 @@ func Init() {
 	hosts = map[string]*server{}
 	servers = map[string]*server{}
 	var entries []*mdns.ServiceEntry
+	speakerLocks := make(map[*streams.Stream]*sync.Mutex)
 
 	for id, conf := range cfg.Mod {
 		stream := streams.Get(id)
@@ -105,6 +108,20 @@ func Init() {
 		} else {
 			// 2. Act as basic HomeKit camera
 			srv.accessory = camera.NewAccessory("AlexxIT", "go2rtc", name, "-", app.Version)
+			if conf.Talkback != "" {
+				target := streams.Get(conf.Talkback)
+				if srv.enableSpeaker(target) {
+					// Several accessories may point at the same physical output.
+					if lock := speakerLocks[target]; lock != nil {
+						srv.speaker.busy = lock
+					} else {
+						speakerLocks[target] = srv.speaker.busy
+					}
+					srv.mdns.Info[hap.TXTConfigNumber] = "2"
+				} else {
+					log.Warn().Msg("[homekit] talkback stream not found")
+				}
+			}
 		}
 
 		host := srv.mdns.Host(mdns.ServiceHAP)
