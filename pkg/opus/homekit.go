@@ -1,6 +1,8 @@
 package opus
 
 import (
+	"time"
+
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/pion/rtp"
 )
@@ -93,4 +95,21 @@ func repackToHAP60(handler core.HandlerFunc) core.HandlerFunc {
 		framesSize = framesSize[:0]
 		framesData = framesData[:0]
 	}
+}
+
+// PacketSamples returns the duration of an Opus payload in 48 kHz RTP
+// clock ticks. Ignore empty packets and invalid frame counts.
+func PacketSamples(payload []byte) uint32 {
+	if len(payload) < 2 {
+		return 0
+	}
+	h := UnmarshalHeader(payload)
+	if h.Frames == 0xFF {
+		h.Frames = payload[1] & 0x3F
+	}
+	duration := time.Duration(h.Frames) * h.FrameSize
+	if duration > 120*time.Millisecond {
+		return 0
+	}
+	return uint32(duration * 48000 / time.Second)
 }
