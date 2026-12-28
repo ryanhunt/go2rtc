@@ -83,9 +83,11 @@ func (c *Client) Stop() error {
 	for _, receiver := range c.receivers {
 		receiver.Close()
 	}
+	c.stateMu.Lock()
 	if c.sender != nil {
 		c.sender.Close()
 	}
+	c.stateMu.Unlock()
 	return c.Close()
 }
 
@@ -99,8 +101,12 @@ func (c *Client) MarshalJSON() ([]byte, error) {
 		Receivers:  c.receivers,
 		Send:       c.send,
 	}
-	if c.sender != nil {
-		info.Senders = []*core.Sender{c.sender}
+	// Status reads must not wait for camera setup.
+	if c.stateMu.TryLock() {
+		if c.sender != nil {
+			info.Senders = []*core.Sender{c.sender}
+		}
+		c.stateMu.Unlock()
 	}
 	if c.conn1 != nil {
 		info.RemoteAddr = c.conn1.RemoteAddr().String()

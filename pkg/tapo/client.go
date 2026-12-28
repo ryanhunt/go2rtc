@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/mpegts"
@@ -110,6 +111,7 @@ func (c *Client) newConn() (net.Conn, error) {
 	}
 
 	if res.StatusCode != http.StatusOK {
+		_ = conn.Close()
 		return nil, errors.New(res.Status)
 	}
 
@@ -295,6 +297,13 @@ func (c *Client) Close() (err error) {
 }
 
 func (c *Client) Request(conn net.Conn, body []byte) (string, error) {
+	// A device can accept TCP and then go silent. Clear the deadline
+	// before handing the connection to the long-running media reader.
+	if err := conn.SetDeadline(time.Now().Add(core.ConnDialTimeout)); err != nil {
+		return "", err
+	}
+	defer conn.SetDeadline(time.Time{})
+
 	// TODO: fixme (size)
 	buf := bytes.NewBuffer(nil)
 	buf.WriteString("----client-stream-boundary--\r\n")
@@ -325,6 +334,9 @@ func (c *Client) Request(conn net.Conn, body []byte) (string, error) {
 			return "", err
 		}
 
+		if v.Params.SessionID == "" {
+			return "", errors.New("tapo: missing session ID")
+		}
 		return v.Params.SessionID, nil
 	}
 }
@@ -335,6 +347,14 @@ func dial(req *http.Request, brand, username, password string) (net.Conn, *http.
 		return nil, nil, err
 	}
 
+	// Bound the HTTP handshake even when a battery camera stops responding.
+	established := false
+	defer func() {
+		if !established {
+			_ = conn.Close()
+		}
+	}()
+	_ = conn.SetDeadline(time.Now().Add(core.ConnDialTimeout))
 	if err = req.Write(conn); err != nil {
 		return nil, nil, err
 	}
@@ -396,6 +416,8 @@ func dial(req *http.Request, brand, username, password string) (net.Conn, *http.
 		return nil, nil, err
 	}
 
+	_ = conn.SetDeadline(time.Time{})
+	established = true
 	return conn, res, nil
 }
 

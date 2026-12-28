@@ -2,34 +2,81 @@ package tapo
 
 import (
 	"bytes"
+	"errors"
 	"strconv"
+	"time"
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/mpegts"
 	"github.com/pion/rtp"
 )
 
-func (c *Client) AddTrack(media *core.Media, _ *core.Codec, track *core.Receiver) error {
-	if c.sender == nil {
-		if err := c.SetupBackchannel(); err != nil {
-			return err
-		}
+func (c *Client) AddTrack(media *core.Media, codec *core.Codec, track *core.Receiver) error {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
 
-		muxer := mpegts.NewMuxer()
-		pid := muxer.AddTrack(mpegts.StreamTypePCMATapo, track.Codec.ClockRate)
-		if err := c.WriteBackchannel(muxer.GetHeader()); err != nil {
-			return err
-		}
+	if c.sender != nil && c.sender.HasParent() {
+		return errors.New("tapo: speaker already in use")
+	}
 
-		c.sender = core.NewSender(media, track.Codec)
-		c.sender.Handler = func(packet *rtp.Packet) {
+	muxer := mpegts.NewMuxer()
+	pid := muxer.AddTrack(mpegts.StreamTypePCMATapo, codec.ClockRate)
+	sender := core.NewSender(media, codec)
+	sender.Handler = func(packet *rtp.Packet) {
+		// Discard queued speech after the microphone disconnects.
+		if sender.HasParent() {
 			b := muxer.GetPayload(pid, packet.Timestamp, packet.Payload)
-			_ = c.WriteBackchannel(b)
+			if err := c.WriteBackchannel(b); err != nil {
+				// Stop using a failed transport. A subsequent attachment opens a new session.
+				_ = c.conn2.Close()
+			}
 		}
 	}
 
-	c.sender.HandleRTP(track)
+	if c.sender != nil {
+		// Do not transfer queued speech to a new microphone.
+		c.retireSpeaker()
+	}
+	if c.conn2 == nil {
+		if err := c.SetupBackchannel(); err != nil {
+			c.retireSpeaker()
+			return err
+		}
+	}
+	if err := c.WriteBackchannel(muxer.GetHeader()); err != nil {
+		c.retireSpeaker()
+		return err
+	}
+	c.sender = sender
+	sender.HandleRTP(track)
 	return nil
+}
+
+// StopUnusedTracks lets preview continue without reserving a separate
+// speaker connection. A speaker-only connection is owned by Start/Stop.
+func (c *Client) StopUnusedTracks() {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if c.sender != nil && !c.sender.HasParent() {
+		c.retireSpeaker()
+	}
+}
+
+// Caller holds stateMu. Only a secondary connection can be discarded
+// independently of the running producer.
+func (c *Client) retireSpeaker() {
+	if c.conn2 != nil && c.conn2 != c.conn1 {
+		_ = c.conn2.Close()
+	}
+	if c.sender != nil {
+		c.sender.Close()
+		c.sender.Wait()
+		c.sender = nil
+	}
+	if c.conn2 != c.conn1 {
+		c.conn2 = nil
+		c.session2 = ""
+	}
 }
 
 func (c *Client) SetupBackchannel() (err error) {
@@ -57,6 +104,7 @@ func (c *Client) WriteBackchannel(body []byte) (err error) {
 	buf.WriteString("Content-Length: " + strconv.Itoa(len(body)) + "\r\n\r\n")
 	buf.Write(body)
 
+	_ = c.conn2.SetWriteDeadline(time.Now().Add(core.ConnDeadline))
 	_, err = buf.WriteTo(c.conn2)
 	return
 }
