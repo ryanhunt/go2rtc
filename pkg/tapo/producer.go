@@ -27,8 +27,9 @@ func (c *Client) GetMedias() []*core.Media {
 				},
 			},
 			{
-				Kind:      core.KindAudio,
-				Direction: core.DirectionSendonly,
+				Kind:           core.KindAudio,
+				Direction:      core.DirectionSendonly,
+				AllowTranscode: true,
 				Codecs: []*core.Codec{
 					{Name: core.CodecPCMA, ClockRate: 8000, PayloadType: 8},
 				},

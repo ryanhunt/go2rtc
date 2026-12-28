@@ -26,7 +26,7 @@ func (c *speakerConn) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func TestSpeakerHandoff(t *testing.T) {
+func TestSpeakerChangeCodec(t *testing.T) {
 	conn, peer := net.Pipe()
 	defer peer.Close()
 	wire := &speakerConn{
@@ -37,8 +37,10 @@ func TestSpeakerHandoff(t *testing.T) {
 	c := &Client{conn1: wire, Backchannel: true}
 	defer c.Stop()
 	speaker := c.GetMedias()[2]
-	for i := 0; i < 2; i++ {
-		codec := speaker.Codecs[0]
+	for _, codec := range []*core.Codec{
+		{Name: core.CodecOpus, ClockRate: 48000, Channels: 2, PayloadType: 111},
+		{Name: core.CodecPCMA, ClockRate: 8000, PayloadType: 8},
+	} {
 		dst := transcode.MatchCodec(speaker, codec)
 		if dst == nil || dst.Name != core.CodecPCMA {
 			t.Fatalf("no speaker match for %v", codec)
@@ -51,7 +53,10 @@ func TestSpeakerHandoff(t *testing.T) {
 			t.Fatal("accepted a second microphone")
 		}
 
-		audio := bytes.Repeat([]byte{byte(i + 1)}, 160)
+		audio := []byte{0xf8, 0xff, 0xfe} // 20 ms Opus silence
+		if codec.Name == core.CodecPCMA {
+			audio = bytes.Repeat([]byte{0xab}, 160)
+		}
 		track.Input(&core.Packet{Payload: audio})
 		demux := mpegts.NewDemuxer()
 		for i := 0; i < 2; i++ {
@@ -65,7 +70,7 @@ func TestSpeakerHandoff(t *testing.T) {
 					if p == nil || p.PayloadType != mpegts.StreamTypePCMATapo || len(p.Payload) != 160 {
 						t.Fatal("expected 20 ms of mono PCMA")
 					}
-					if !bytes.Equal(p.Payload, audio) {
+					if codec.Name == core.CodecPCMA && !bytes.Equal(p.Payload, audio) {
 						t.Fatal("PCMA changed during passthrough")
 					}
 				}

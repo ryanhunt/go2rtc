@@ -8,6 +8,7 @@ import (
 
 	"github.com/AlexxIT/go2rtc/pkg/core"
 	"github.com/AlexxIT/go2rtc/pkg/mpegts"
+	"github.com/AlexxIT/go2rtc/pkg/transcode"
 	"github.com/pion/rtp"
 )
 
@@ -30,6 +31,12 @@ func (c *Client) AddTrack(media *core.Media, codec *core.Codec, track *core.Rece
 				// Stop using a failed transport. A subsequent attachment opens a new session.
 				_ = c.conn2.Close()
 			}
+		}
+	}
+	if !transcode.SameFormat(codec, track.Codec) {
+		sender.Handler = transcode.Handler(codec, track.Codec, sender.Handler)
+		if sender.Handler == nil {
+			return errors.New("tapo: unsupported audio conversion")
 		}
 	}
 
